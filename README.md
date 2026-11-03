@@ -4,6 +4,10 @@ DropShelf is a floating drag-and-drop shelf for macOS and Windows.
 
 Hold files, images, links, or text snippets on temporary floating shelves while switching apps, workspaces, or full-screen windows.
 
+[![DropShelf Product Overview](assets/dropshelf_preview.gif)](https://github.com/nghiadang391/DropShelf/raw/main/assets/dropshelf_intro.mp4)
+
+> Click the preview above or [download the full 1080p video with audio (MP4)](https://github.com/nghiadang391/DropShelf/raw/main/assets/dropshelf_intro.mp4).
+
 ## Downloads
 
 | Platform | Download | Format |
