@@ -103,8 +103,11 @@
                 <Canvas x:Name="CardsCanvas" 
                         Width="140" Height="140" 
                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="Transparent"
                         MouseLeftButtonDown="CardsCanvas_MouseDown"
+                        MouseLeftButtonUp="CardsCanvas_MouseUp"
                         MouseMove="CardsCanvas_MouseMove"
+                        LostMouseCapture="DragSource_LostMouseCapture"
                         Cursor="Hand"
                         Visibility="Collapsed"/>
 
@@ -130,7 +133,9 @@
                                         Cursor="Hand"
                                         Tag="{Binding}"
                                         MouseLeftButtonDown="ExpandedItem_MouseDown"
-                                        MouseMove="ExpandedItem_MouseMove">
+                                        MouseLeftButtonUp="ExpandedItem_MouseUp"
+                                        MouseMove="ExpandedItem_MouseMove"
+                                        LostMouseCapture="DragSource_LostMouseCapture">
                                     <Grid Margin="8">
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto"/>
@@ -187,7 +192,8 @@
                     Visibility="Collapsed"
                     MouseLeftButtonDown="BottomPill_MouseDown"
                     MouseLeftButtonUp="BottomPill_MouseUp"
-                    MouseMove="BottomPill_MouseMove">
+                    MouseMove="BottomPill_MouseMove"
+                    LostMouseCapture="DragSource_LostMouseCapture">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="ItemCountTextBlock" Text="0 Files" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
                     <TextBlock x:Name="ExpandChevronTextBlock" Text=" ▼" Foreground="#88FFFFFF" FontSize="8" VerticalAlignment="Center" Margin="4,0,0,0"/>

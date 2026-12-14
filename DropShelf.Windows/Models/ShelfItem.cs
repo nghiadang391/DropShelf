@@ -7,6 +7,7 @@ namespace DropShelf.Models;
 public enum ShelfItemType
 {
     File,
+    Folder,
     Image,
     Text,
     Url
@@ -26,6 +27,7 @@ public class ShelfItem
 
     public string IconEmoji => Type switch
     {
+        ShelfItemType.Folder => "📁",
         ShelfItemType.Image => "🖼️",
         ShelfItemType.Url => "🌐",
         ShelfItemType.Text => "📝",
@@ -51,6 +53,18 @@ public class ShelfItem
 
     public static ShelfItem FromFile(string path)
     {
+        if (Directory.Exists(path))
+        {
+            var dirInfo = new DirectoryInfo(path);
+            return new ShelfItem
+            {
+                Name = dirInfo.Name,
+                FilePath = dirInfo.FullName,
+                Type = ShelfItemType.Folder,
+                FileSizeBytes = 0
+            };
+        }
+
         var fileInfo = new FileInfo(path);
         var ext = fileInfo.Extension.ToLowerInvariant();
         var isImg = ext is ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp" or ".svg";

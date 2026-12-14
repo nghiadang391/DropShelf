@@ -28,7 +28,13 @@ public class MouseShakeDetector
     public event Action<Point>? OnShakeDetected;
     public event Action<Point>? OnMouseRelease;
 
-    public bool IsDraggingFromShelf { get; set; }
+    private volatile bool _isDraggingFromShelf;
+
+    public bool IsDraggingFromShelf
+    {
+        get => _isDraggingFromShelf;
+        set => _isDraggingFromShelf = value;
+    }
 
     private readonly Timer _timer;
     private readonly List<(Point Point, long TimeMs)> _history = [];
@@ -66,17 +72,19 @@ public class MouseShakeDetector
         {
             _wasLeftDown = false;
             _hasTriggeredInCurrentDrag = false;
-            IsDraggingFromShelf = false;
             _history.Clear();
 
-            OnMouseRelease?.Invoke(currentPoint);
+            if (!_isDraggingFromShelf)
+            {
+                OnMouseRelease?.Invoke(currentPoint);
+            }
             return;
         }
 
         _wasLeftDown = isLeftDown;
 
         if (!isLeftDown) return;
-        if (IsDraggingFromShelf) return;
+        if (_isDraggingFromShelf) return;
         if (_hasTriggeredInCurrentDrag) return;
         if (now - _lastTriggerTimeMs < CooldownMs) return;
 

@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
@@ -16,9 +18,29 @@ namespace DropShelf.Views;
 
 public partial class MainWindow : Window
 {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
     public ShelfModel Shelf { get; } = new();
+    public bool IsDraggingOut { get; private set; }
+
     private Point? _dragStartPoint;
-    private List<ShelfItem>? _stagedDragItems;
+    private Point? _expandedItemDragPoint;
+    private ShelfItem? _draggingIndividualItem;
+    private UIElement? _dragCaptureElement;
+    private bool _droppedBackOnSelf;
+    private bool _isClosing;
+    private Point _initialPhysicalPosition;
 
     public MainWindow(Point? initialPosition = null)
     {
@@ -26,18 +48,32 @@ public partial class MainWindow : Window
 
         if (initialPosition.HasValue)
         {
-            Left = initialPosition.Value.X - 110;
-            Top = initialPosition.Value.Y - 125;
+            _initialPhysicalPosition = initialPosition.Value;
         }
         else
         {
             // Center around cursor
             var mousePos = System.Windows.Forms.Cursor.Position;
-            Left = mousePos.X - 110;
-            Top = mousePos.Y - 125;
+            _initialPhysicalPosition = new Point(mousePos.X, mousePos.Y);
         }
 
+        Left = _initialPhysicalPosition.X - (Width / 2);
+        Top = _initialPhysicalPosition.Y - (Height / 2);
+
         Shelf.Items.CollectionChanged += (s, e) => UpdateUI();
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+
+        var source = PresentationSource.FromVisual(this);
+        if (source?.CompositionTarget != null)
+        {
+            var dipPoint = source.CompositionTarget.TransformFromDevice.Transform(_initialPhysicalPosition);
+            Left = dipPoint.X - (Width / 2);
+            Top = dipPoint.Y - (Height / 2);
+        }
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -68,6 +104,9 @@ public partial class MainWindow : Window
 
     public void CloseWithFade()
     {
+        if (_isClosing) return;
+        _isClosing = true;
+
         var anim = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(180));
         anim.Completed += (s, e) => Close();
         BeginAnimation(OpacityProperty, anim);
@@ -95,6 +134,14 @@ public partial class MainWindow : Window
 
     private void Border_Drop(object sender, DragEventArgs e)
     {
+        if (IsDraggingOut)
+        {
+            _droppedBackOnSelf = true;
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
         if (e.Data.GetDataPresent(DataFormats.FileDrop))
         {
             if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
@@ -103,6 +150,7 @@ public partial class MainWindow : Window
                 {
                     Shelf.AddItem(ShelfItem.FromFile(file));
                 }
+                e.Effects = DragDropEffects.Copy;
                 SoundService.PlayDrop();
             }
         }
@@ -111,6 +159,7 @@ public partial class MainWindow : Window
             if (e.Data.GetData(DataFormats.Text) is string text)
             {
                 Shelf.AddItem(ShelfItem.FromText(text));
+                e.Effects = DragDropEffects.Copy;
                 SoundService.PlayDrop();
             }
         }
@@ -121,11 +170,37 @@ public partial class MainWindow : Window
 
     #region Drag Out (Drag items out of shelf)
 
+    private void ClearPendingDragCapture()
+    {
+        _dragStartPoint = null;
+        _expandedItemDragPoint = null;
+        _draggingIndividualItem = null;
+
+        var captured = _dragCaptureElement;
+        _dragCaptureElement = null;
+        if (captured != null && captured.IsMouseCaptured)
+        {
+            captured.ReleaseMouseCapture();
+        }
+    }
+
+    private void DragSource_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        ClearPendingDragCapture();
+    }
+
     private void CardsCanvas_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left)
+        if (e.ChangedButton == MouseButton.Left && sender is UIElement el)
         {
             _dragStartPoint = e.GetPosition(this);
+            _expandedItemDragPoint = null;
+            _draggingIndividualItem = null;
+            if (el.CaptureMouse())
+            {
+                _dragCaptureElement = el;
+            }
+            e.Handled = true;
         }
     }
 
@@ -138,31 +213,49 @@ public partial class MainWindow : Window
 
         if (Math.Abs(diff.X) > 4 || Math.Abs(diff.Y) > 4)
         {
-            _dragStartPoint = null;
-            InitiateMultiItemDrag();
+            ClearPendingDragCapture();
+            ExecuteDragOut(Shelf.Items.ToList(), isMultiDrag: true);
         }
     }
 
-    private Point? _expandedItemDragPoint;
-    private ShelfItem? _draggingIndividualItem;
-
-    private void BottomPill_MouseDown(object sender, MouseButtonEventArgs e)
+    private void CardsCanvas_MouseUp(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton == MouseButton.Left)
         {
+            ClearPendingDragCapture();
+            e.Handled = true;
+        }
+    }
+
+    private void BottomPill_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left && sender is UIElement el)
+        {
             _dragStartPoint = e.GetPosition(this);
+            _expandedItemDragPoint = null;
+            _draggingIndividualItem = null;
+            if (el.CaptureMouse())
+            {
+                _dragCaptureElement = el;
+            }
+            e.Handled = true;
         }
     }
 
     private void BottomPill_MouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (_dragStartPoint.HasValue)
+        if (e.ChangedButton != MouseButton.Left) return;
+
+        bool shouldToggleExpand = _dragStartPoint.HasValue;
+        ClearPendingDragCapture();
+
+        if (shouldToggleExpand)
         {
-            _dragStartPoint = null;
             // Click on the pill toggles between stacked and expanded views
             Shelf.IsExpanded = !Shelf.IsExpanded;
             UpdateUI();
         }
+        e.Handled = true;
     }
 
     private void BottomPill_MouseMove(object sender, MouseEventArgs e)
@@ -174,8 +267,8 @@ public partial class MainWindow : Window
 
         if (Math.Abs(diff.X) > 4 || Math.Abs(diff.Y) > 4)
         {
-            _dragStartPoint = null;
-            InitiateMultiItemDrag();
+            ClearPendingDragCapture();
+            ExecuteDragOut(Shelf.Items.ToList(), isMultiDrag: true);
         }
     }
 
@@ -183,8 +276,14 @@ public partial class MainWindow : Window
     {
         if (e.ChangedButton == MouseButton.Left && sender is FrameworkElement el && el.Tag is ShelfItem item)
         {
+            _dragStartPoint = null;
             _expandedItemDragPoint = e.GetPosition(this);
             _draggingIndividualItem = item;
+            if (el.CaptureMouse())
+            {
+                _dragCaptureElement = el;
+            }
+            e.Handled = true;
         }
     }
 
@@ -197,31 +296,77 @@ public partial class MainWindow : Window
 
         if (Math.Abs(diff.X) > 4 || Math.Abs(diff.Y) > 4)
         {
-            _expandedItemDragPoint = null;
             var itemToDrag = _draggingIndividualItem;
-            _draggingIndividualItem = null;
-
-            InitiateSingleItemDrag(itemToDrag);
+            ClearPendingDragCapture();
+            ExecuteDragOut([itemToDrag], isMultiDrag: false);
         }
     }
 
-    private void InitiateSingleItemDrag(ShelfItem item)
+    private void ExpandedItem_MouseUp(object sender, MouseButtonEventArgs e)
     {
-        MouseShakeDetector.Instance.IsDraggingFromShelf = true;
-        Shelf.RemoveItem(item.Id);
-
-        var effects = ShellDragHelper.StartDrag(this, new List<ShelfItem> { item });
-        MouseShakeDetector.Instance.IsDraggingFromShelf = false;
-
-        var cursorPoint = System.Windows.Forms.Cursor.Position;
-        var windowRect = new Rect(Left, Top, Width, Height);
-
-        if (windowRect.Contains(new Point(cursorPoint.X, cursorPoint.Y)) || effects == DragDropEffects.None)
+        if (e.ChangedButton == MouseButton.Left)
         {
-            Shelf.AddItem(item);
-            SoundService.PlayDrop();
+            ClearPendingDragCapture();
+            e.Handled = true;
         }
-        else if (Shelf.Items.Count == 0 && !Shelf.IsPinned)
+    }
+
+    private bool IsCursorInsideWindow()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero && GetWindowRect(hwnd, out var rect))
+        {
+            var cursorPos = System.Windows.Forms.Cursor.Position;
+            return cursorPos.X >= rect.Left && cursorPos.X <= rect.Right &&
+                   cursorPos.Y >= rect.Top && cursorPos.Y <= rect.Bottom;
+        }
+
+        return false;
+    }
+
+    private void ExecuteDragOut(IReadOnlyList<ShelfItem> itemsToDrag, bool isMultiDrag)
+    {
+        if (itemsToDrag.Count == 0 || IsDraggingOut) return;
+
+        IsDraggingOut = true;
+        _droppedBackOnSelf = false;
+        MouseShakeDetector.Instance.IsDraggingFromShelf = true;
+        MainContainer.Opacity = 0.55;
+
+        DragDropEffects effects = DragDropEffects.None;
+        try
+        {
+            effects = ShellDragHelper.StartDrag(this, itemsToDrag);
+        }
+        finally
+        {
+            MainContainer.Opacity = 1.0;
+            IsDraggingOut = false;
+            MouseShakeDetector.Instance.IsDraggingFromShelf = false;
+        }
+
+        if (_droppedBackOnSelf || IsCursorInsideWindow() || effects == DragDropEffects.None)
+        {
+            if (_droppedBackOnSelf)
+            {
+                SoundService.PlayDrop();
+            }
+            return;
+        }
+
+        if (isMultiDrag)
+        {
+            Shelf.Clear();
+        }
+        else
+        {
+            foreach (var item in itemsToDrag)
+            {
+                Shelf.RemoveItem(item.Id);
+            }
+        }
+
+        if (Shelf.Items.Count == 0 && !Shelf.IsPinned)
         {
             CloseWithFade();
         }
@@ -237,46 +382,6 @@ public partial class MainWindow : Window
                 CloseWithFade();
             }
         }
-    }
-
-    private void InitiateMultiItemDrag()
-    {
-        if (Shelf.Items.Count == 0) return;
-
-        var currentItems = Shelf.Items.ToList();
-        _stagedDragItems = currentItems;
-        MouseShakeDetector.Instance.IsDraggingFromShelf = true;
-
-        // Clear shelf immediately for responsive feedback
-        Shelf.Clear();
-
-        var effects = ShellDragHelper.StartDrag(this, currentItems);
-
-        // After drag finishes:
-        MouseShakeDetector.Instance.IsDraggingFromShelf = false;
-
-        var cursorPoint = System.Windows.Forms.Cursor.Position;
-        var windowRect = new Rect(Left, Top, Width, Height);
-
-        if (windowRect.Contains(new Point(cursorPoint.X, cursorPoint.Y)) || effects == DragDropEffects.None)
-        {
-            // Drag was cancelled or returned to shelf -> Restore items!
-            if (_stagedDragItems != null)
-            {
-                Shelf.AddItems(_stagedDragItems);
-                SoundService.PlayDrop();
-            }
-        }
-        else
-        {
-            // Dropped successfully outside -> Dismiss if empty and not pinned!
-            if (Shelf.Items.Count == 0 && !Shelf.IsPinned)
-            {
-                CloseWithFade();
-            }
-        }
-
-        _stagedDragItems = null;
     }
 
     #endregion
@@ -377,7 +482,7 @@ public partial class MainWindow : Window
         // Thumbnail / Icon
         var iconTextBlock = new TextBlock
         {
-            Text = item.IsImage ? "🖼️" : "📄",
+            Text = item.IconEmoji,
             FontSize = 32,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center

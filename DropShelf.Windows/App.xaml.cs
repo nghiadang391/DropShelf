@@ -57,11 +57,11 @@ public partial class App : Application
         // 3. Initialize Mouse Shake Detector
         MouseShakeDetector.Instance.OnShakeDetected += (pt) =>
         {
-            Dispatcher.Invoke(() => SpawnShelf(new System.Windows.Point(pt.X, pt.Y)));
+            Dispatcher.BeginInvoke(new Action(() => SpawnShelf(new System.Windows.Point(pt.X, pt.Y))));
         };
         MouseShakeDetector.Instance.OnMouseRelease += (pt) =>
         {
-            Dispatcher.Invoke(() => HandleMouseRelease(new System.Windows.Point(pt.X, pt.Y)));
+            Dispatcher.BeginInvoke(new Action(() => HandleMouseRelease(new System.Windows.Point(pt.X, pt.Y))));
         };
         MouseShakeDetector.Instance.Start();
     }
@@ -85,14 +85,23 @@ public partial class App : Application
 
     private static void HandleMouseRelease(System.Windows.Point point)
     {
-        for (int i = _activeWindows.Count - 1; i >= 0; i--)
+        var timer = new System.Windows.Threading.DispatcherTimer
         {
-            var win = _activeWindows[i];
-            if (win.Shelf.Items.Count == 0 && !win.Shelf.IsPinned)
+            Interval = TimeSpan.FromMilliseconds(150)
+        };
+        timer.Tick += (s, e) =>
+        {
+            timer.Stop();
+            for (int i = _activeWindows.Count - 1; i >= 0; i--)
             {
-                win.CloseWithFade();
+                var win = _activeWindows[i];
+                if (!win.IsDraggingOut && win.Shelf.Items.Count == 0 && !win.Shelf.IsPinned)
+                {
+                    win.CloseWithFade();
+                }
             }
-        }
+        };
+        timer.Start();
     }
 
     public static void ShowSettingsWindow()
