@@ -127,26 +127,29 @@ public static class ShellDragHelper
         {
             medium = default;
 
-            if (!IsSupportedAspectAndIndex(format) || !TryGetBytes(format.cfFormat, out var bytes))
+            if (!IsSupportedAspectAndIndex(format) || !TryGetBytes(format.cfFormat, out var bytes) || bytes == null)
             {
                 Marshal.ThrowExceptionForHR(DV_E_FORMATETC);
+                return;
             }
 
             if ((format.tymed & TYMED.TYMED_HGLOBAL) == 0)
             {
                 Marshal.ThrowExceptionForHR(DV_E_TYMED);
+                return;
             }
 
             medium.tymed = TYMED.TYMED_HGLOBAL;
-            medium.unionmember = AllocateHGlobalBytes(bytes!);
+            medium.unionmember = AllocateHGlobalBytes(bytes);
             medium.pUnkForRelease = null;
         }
 
         public void GetDataHere(ref FORMATETC format, ref STGMEDIUM medium)
         {
-            if (!IsSupportedAspectAndIndex(format) || !TryGetBytes(format.cfFormat, out var bytes))
+            if (!IsSupportedAspectAndIndex(format) || !TryGetBytes(format.cfFormat, out var bytes) || bytes == null)
             {
                 Marshal.ThrowExceptionForHR(DV_E_FORMATETC);
+                return;
             }
 
             if ((format.tymed & TYMED.TYMED_HGLOBAL) == 0 ||
@@ -154,12 +157,14 @@ public static class ShellDragHelper
                 medium.unionmember == IntPtr.Zero)
             {
                 Marshal.ThrowExceptionForHR(DV_E_TYMED);
+                return;
             }
 
             ulong availableBytes = GlobalSize(medium.unionmember).ToUInt64();
-            if (availableBytes < (ulong)bytes!.Length)
+            if (availableBytes < (ulong)bytes.Length)
             {
                 Marshal.ThrowExceptionForHR(E_FAIL);
+                return;
             }
 
             IntPtr ptr = GlobalLock(medium.unionmember);

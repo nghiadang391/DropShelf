@@ -13,7 +13,7 @@ Hold files, images, links, or text snippets on temporary floating shelves while 
 | Platform | Download | Format |
 |---|---|---|
 | **macOS** (13.0+) | [DropShelf-v1.0.0-macOS.zip](https://github.com/nghiadang391/DropShelf/releases/latest/download/DropShelf-v1.0.0-macOS.zip) | Universal `.app` |
-| **Windows 11** | [DropShelf-Windows-v1.1.2.zip](https://github.com/nghiadang391/DropShelf/releases/latest/download/DropShelf-Windows-v1.1.2.zip) | Portable single-file `.exe` |
+| **Windows 11** | [DropShelf-Windows-v1.1.3.zip](https://github.com/nghiadang391/DropShelf/releases/latest/download/DropShelf-Windows-v1.1.3.zip) | Portable single-file `.exe` |
 
 For older releases, see the [Releases](https://github.com/nghiadang391/DropShelf/releases) page.
 
